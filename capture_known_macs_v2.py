@@ -205,7 +205,6 @@ network={{
                 iface=mon_iface,
                 prn=handle_packet,
                 stop_filter=lambda _: len(captured_macs) >= num_macs,
-                timeout=6
             )
             sniffer.start()
             time.sleep(0.3)
@@ -215,7 +214,7 @@ network={{
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
 
-            sniffer.join()
+            sniffer.join(timeout=6)
 
             if wpa.poll() is None:
                 wpa.terminate()
