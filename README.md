@@ -1,8 +1,5 @@
 # WPA3-SAE Formal Attack Suite (v2)
 
-> ⚠️ **FOR AUTHORIZED RESEARCH & ISOLATED TEST ENVIRONMENTS ONLY**  
-> Using this software against unauthorized networks violates computer crime laws.
-
 ## Overview
 
 This suite implements **13 formal attacks against the WPA3 SAE (Simultaneous Authentication of Equals)** handshake protocol, based on the academic paper:
@@ -34,9 +31,8 @@ The suite is designed for **security researchers, Wi-Fi protocol engineers, and 
 |---|---|
 | `sae_extractor_arxiv_all_groups_v2.py` | Extracts valid SAE scalars and finite elements (Groups 19–24) directly from `wpa_supplicant` debug logs and merges them into `sae_params.json`. |
 | `capture_known_macs_v2.py` | Triggers and captures valid Unicast STA MAC addresses from incomplete SAE handshakes (for `memory_exhaustion`) and updates `sae_params.json`. |
-| `wpa3_sae_formal_attacks_v2.py` | Main attack suite implementing all 13 formal attacks, background channel tracking, and `--sae-file` loading. |
-| `wpa3_sae_formal_attacks_auto_close_v2_en.py` | Modified attack suite featuring an external `SIGTERM` orchestrator shutdown handler for automated termination via the airgeddon monitor. |
-| `watch_pass_auto_close_en.sh` | Live monitor for airgeddon Captive Portal attacks with audio alerts, desktop notifications, and automatic shutdown of the Python attack suite upon password capture. |
+| `wpa3_sae_formal_attacks_auto_close_v2_en.py` | Main attack suite implementing all 13 formal attacks, background channel tracking, `--sae-file` loading, and a `SIGTERM` shutdown handler for automated termination via the airgeddon monitor. |
+| `watch_pass_auto_close_en.sh` | Live monitor for airgeddon Captive Portal attacks with audio alerts, desktop notifications, and automatic shutdown of `wpa3_sae_formal_attacks_auto_close_v2_en.py` upon password capture. |
 
 ---
 
@@ -63,7 +59,7 @@ The suite is designed for **security researchers, Wi-Fi protocol engineers, and 
 ## Requirements
 
 * Linux with root privileges (`sudo`)
-* Python 3.8+
+* **Python 3.14**
 * Monitor-mode capable Wi-Fi adapter(s)
 * **`wpa_supplicant` v2.11** (required by `sae_extractor_arxiv_all_groups_v2.py` for multi-group extraction across Groups 19–24)
 
@@ -72,6 +68,7 @@ The suite is designed for **security researchers, Wi-Fi protocol engineers, and 
 ```bash
 pip install scapy
 sudo apt install iw iproute2 wireless-tools aircrack-ng sox pulseaudio-utils libnotify-bin
+
 ```
 
 ---
@@ -85,71 +82,72 @@ Use a standard **Managed Mode** Wi-Fi interface (e.g., `wlan0`) to extract valid
 > 💡 **Note:** For several attacks — such as `group_mismatch_tiebreaker_deadlock`, `zero_scalar`, `invalid_curve`, or `open_auth` — pre-extracted SAE parameters are **not** required!
 
 1. **Run extraction for the 5 GHz band first:**
+Configure the target parameters at the top of `sae_extractor_arxiv_all_groups_v2.py`:
+```python
+MANAGED_IFACE  = "wlan0"
+TARGET_SSID    = "Target_SSID"
+TARGET_BSSID   = "AA:BB:CC:DD:EE:11".lower()
+TARGET_BAND    = "5GHz"
+TARGET_CHANNEL = "36"
 
-   Configure the target parameters at the top of `sae_extractor_arxiv_all_groups_v2.py`:
+```
 
-   ```python
-   MANAGED_IFACE  = "wlan0"
-   TARGET_SSID    = "Target_SSID"
-   TARGET_BSSID   = "AA:BB:CC:DD:EE:11".lower()
-   TARGET_BAND    = "5GHz"
-   TARGET_CHANNEL = "36"
-   ```
 
-   Then run the script:
+Then run the script:
+```bash
+sudo python3 sae_extractor_arxiv_all_groups_v2.py
 
-   ```bash
-   sudo python3 sae_extractor_arxiv_all_groups_v2.py
-   ```
+```
 
-   Once completed, the script writes the extracted 5 GHz parameters to `sae_params.json`.
 
+Once completed, the script writes the extracted 5 GHz parameters to `sae_params.json`.
 2. **Run extraction for the 2.4 GHz band next:**
+Update the parameters at the top of `sae_extractor_arxiv_all_groups_v2.py` for the 2.4 GHz band:
+```python
+MANAGED_IFACE  = "wlan0"
+TARGET_SSID    = "Target_SSID"
+TARGET_BSSID   = "AA:BB:CC:DD:EE:12".lower()
+TARGET_BAND    = "2.4GHz"
+TARGET_CHANNEL = "6"
 
-   Update the parameters at the top of `sae_extractor_arxiv_all_groups_v2.py` for the 2.4 GHz band:
+```
 
-   ```python
-   MANAGED_IFACE  = "wlan0"
-   TARGET_SSID    = "Target_SSID"
-   TARGET_BSSID   = "AA:BB:CC:DD:EE:12".lower()
-   TARGET_BAND    = "2.4GHz"
-   TARGET_CHANNEL = "6"
-   ```
 
-   Run the script again in the same directory:
+Run the script again in the same directory:
+```bash
+sudo python3 sae_extractor_arxiv_all_groups_v2.py
 
-   ```bash
-   sudo python3 sae_extractor_arxiv_all_groups_v2.py
-   ```
+```
 
-   **Note:** The existing `sae_params.json` is **not** overwritten; the script automatically merges the `2.4GHz` data alongside the `5GHz` data in `sae_params.json` (and `6GHz` if run for 6 GHz).
 
+**Note:** The existing `sae_params.json` is **not** overwritten; the script automatically merges the `2.4GHz` data alongside the `5GHz` data in `sae_params.json` (and `6GHz` if run for 6 GHz).
 3. **Optional – Capture Known Client MACs (`capture_known_macs_v2.py`):**
+To populate `known_macs` (required only for the `memory_exhaustion` attack), configure the target parameters at the top of `capture_known_macs_v2.py`:
+```python
+MONITOR_IFACE  = "wlan0mon"
+MANAGED_IFACE  = "wlan1"
+TARGET_SSID    = "Target_SSID"
+TARGET_BSSID   = "AA:BB:CC:DD:EE:11".lower()
+TARGET_BAND    = "5GHz"
+TARGET_CHANNEL = "36"
 
-   To populate `known_macs` (required only for the `memory_exhaustion` attack), configure the target parameters at the top of `capture_known_macs_v2.py`:
+```
 
-   ```python
-   MONITOR_IFACE  = "wlan0mon"
-   MANAGED_IFACE  = "wlan1"
-   TARGET_SSID    = "Target_SSID"
-   TARGET_BSSID   = "AA:BB:CC:DD:EE:11".lower()
-   TARGET_BAND    = "5GHz"
-   TARGET_CHANNEL = "36"
-   ```
 
-   Then run the script:
+Then run the script:
+```bash
+sudo python3 capture_known_macs_v2.py
 
-   ```bash
-   sudo python3 capture_known_macs_v2.py
-   ```
+```
 
-   This automatically appends the captured MAC list to `sae_params.json`.
+
+This automatically appends the captured MAC list to `sae_params.json`.
 
 ---
 
 ### Step 2: Configure Target BSSIDs & Monitor Interfaces
 
-Place your attack adapter(s) into monitor mode (e.g., `sudo airmon-ng start wlan1`) and verify your target BSSIDs and adapter mapping inside `wpa3_sae_formal_attacks_v2.py` (or `wpa3_sae_formal_attacks_auto_close_v2_en.py`):
+Place your attack adapter(s) into monitor mode (e.g., `sudo airmon-ng start wlan1`) and verify your target BSSIDs and adapter mapping inside `wpa3_sae_formal_attacks_auto_close_v2_en.py`:
 
 ```python
 TARGET_BSSID_5GHZ   = "AA:BB:CC:DD:EE:11"
@@ -163,57 +161,66 @@ ADAPTER_CONFIGURATION = {
     "wlan1mon": {"band": "5GHz",   "attack": "group_mismatch_tiebreaker_deadlock"},
     "wlan2mon": {"band": "2.4GHz", "attack": "group_mismatch_tiebreaker_deadlock"}
 }
+
 ```
 
 ---
 
-### Step 3: Launch the Attack Suite (`wpa3_sae_formal_attacks_v2.py`)
+### Step 3: Launch the Attack Suite (`wpa3_sae_formal_attacks_auto_close_v2_en.py`)
 
-Run the main script with `--sae-file sae_params.json`. All extracted scalars, finite elements, and known MACs are automatically injected into the attack engine:
+Run `wpa3_sae_formal_attacks_auto_close_v2_en.py` with `--sae-file sae_params.json`. All extracted scalars, finite elements, and known MACs are automatically injected into the attack engine:
 
 ```bash
-sudo python3 wpa3_sae_formal_attacks_v2.py --sae-file sae_params.json
+sudo python3 wpa3_sae_formal_attacks_auto_close_v2_en.py --sae-file sae_params.json
+
 ```
 
 **Additional CLI Override & Help Examples:**
 
 ```bash
 # Display the full attack encyclopedia:
-python3 wpa3_sae_formal_attacks_v2.py --help
+python3 wpa3_sae_formal_attacks_auto_close_v2_en.py --help
+
 ```
 
 ---
 
 ### Step 4 (Optional): airgeddon Captive Portal + Auto-Close Workflow
 
-> 💡 **WPA2/WPA3 Transition Mode:** This workflow is designed for **WPA2/WPA3 Transition Mode** networks, where a valid WPA2 handshake is captured first! `airgeddon` still verifies the entered password directly against that captured handshake as usual. The WPA3-SAE DoS script just runs alongside `airgeddon` to block WPA3/PMF (802.11w) clients that are immune to standard WPA2 deauths. Also, the monitor script doesn't stop on wrong attempts (`ag.et_attempts.txt`)—it only stops the WPA3 attack once `airgeddon` has verified the password against the handshake and written the final `evil_twin_captive_portal_password-*.txt` file.
+> 💡 **WPA2/WPA3 Transition Mode:** This workflow is designed for **WPA2/WPA3 Transition Mode** networks, where a valid WPA2 handshake is captured first! `airgeddon` still verifies the entered password directly against that captured handshake as usual. The WPA3-SAE attack script runs alongside `airgeddon` to disrupt WPA3/PMF (802.11w) clients that are unaffected by standard WPA2 deauths. Also, the monitor script doesn't stop on wrong attempts (`ag.et_attempts.txt`)—it only stops the WPA3 attack once `airgeddon` has verified the password against the handshake and written the final `evil_twin_captive_portal_password-*.txt` file.
 
 1. **Start airgeddon Captive Portal:**
 
-   Launch airgeddon and set up your Evil Twin Captive Portal attack (using the captured WPA2 handshake) until the portal is actively running.
+Launch airgeddon and set up your Evil Twin Captive Portal attack (using the captured WPA2 handshake) until the portal is actively running.
 
 2. **Start the Live Monitor (Terminal 1):**
 
-   Make `watch_pass_auto_close_en.sh` executable and run it:
+Make `watch_pass_auto_close_en.sh` executable and run it:
+```bash
+chmod +x watch_pass_auto_close_en.sh
+./watch_pass_auto_close_en.sh
 
-   ```bash
-   chmod +x watch_pass_auto_close_en.sh
-   ./watch_pass_auto_close_en.sh
-   ```
+```
 
-   > ⚠️ **Note:** The path may need to be changed! Make sure `PW_OUTPUT_DIR` inside `watch_pass_auto_close_en.sh` matches the output directory where airgeddon saves the captured password files, e.g.:
-   >
-   > ```bash
-   > PW_OUTPUT_DIR="/root/airgeddon/plugins/output"
-   > ```
 
-3. **Start the Auto-Close Attack Script (Terminal 2):**
+> ⚠️ **Note:** The path may need to be changed! Make sure `PW_OUTPUT_DIR` inside `watch_pass_auto_close_en.sh` matches the output directory where airgeddon saves the captured password files, e.g.:
+> ```bash
+> PW_OUTPUT_DIR="/root/airgeddon/plugins/output"
+> 
+> ```
+> 
+> 
 
-   Launch the auto-close version of the attack suite with `sae_params.json`:
 
-   ```bash
-   sudo python3 wpa3_sae_formal_attacks_auto_close_v2_en.py --sae-file sae_params.json
-   ```
+3. **Start the Attack Script (Terminal 2):**
+
+Launch `wpa3_sae_formal_attacks_auto_close_v2_en.py` with `sae_params.json` so `watch_pass_auto_close_en.sh` can terminate it automatically on password capture:
+```bash
+sudo python3 wpa3_sae_formal_attacks_auto_close_v2_en.py --sae-file sae_params.json
+
+```
+
+
 
 **How it works:**
 
