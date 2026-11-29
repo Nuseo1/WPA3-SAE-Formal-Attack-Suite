@@ -2,13 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 ================================================================================
-WPA3-SAE Formal Attack Suite (Educational/Research Edition) - v2 (Auto-Close)
+WPA3-SAE Formal Vulnerability Suite (v2)
 ================================================================================
 Based on: "What a Mesh: Formal Security Analysis of WPA3 SAE"
 (arXiv:2603.23352v1, Metere et al., 2026)
 Errata:   IEEE 802.11-24/0027r0-r2 & 0744r1 (Accepted Patches)
 ================================================================================
-ATTACKS IMPLEMENTED (Paper Sections & Errata):
+Implemented Vulnerabilities (Paper Sections & Errata):
 1. commit_flood                     : §VI-B (Cookie Guzzler / Anti-Clogging Bypass)
 2. reflection_attack                : §VI-A, Erratum #23 (Replay/Auth Bypass via cL=cR)
 3. memory_exhaustion                : §VI-B (Known-MAC Resource Drain)
