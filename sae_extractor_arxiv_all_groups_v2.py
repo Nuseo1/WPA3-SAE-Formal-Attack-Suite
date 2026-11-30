@@ -17,6 +17,7 @@ FEATURES:
 ================================================================================
 """
 import os
+import re
 import sys
 import json
 import time
@@ -176,6 +177,23 @@ def save_to_json(filepath: str, band: str, collected: dict):
     except Exception as e:
         print(f"[!] Failed to write JSON file '{filepath}': {e}")
 
+def check_interface_6ghz_support(interface: str) -> bool:
+    """Checks via 'iw' whether the interface supports 6 GHz frequencies (>= 5955 MHz)."""
+    try:
+        result = subprocess.check_output(
+            ['iw', 'dev', interface, 'info'], stderr=subprocess.DEVNULL
+        ).decode('utf-8')
+        phy_match = re.search(r'wiphy\s+(\d+)', result)
+        if phy_match:
+            phy = f"phy{phy_match.group(1)}"
+            channels_out = subprocess.check_output(
+                ['iw', phy, 'channels'], stderr=subprocess.DEVNULL
+            ).decode('utf-8')
+            if re.search(r'5955(\.0)?\s+MHz', channels_out, re.IGNORECASE):
+                return True
+    except Exception:
+        pass
+    return False
 
 def main():
     parser = argparse.ArgumentParser(description="WPA3-SAE Parameter Extractor (2.4GHz / 5GHz / 6GHz)")
@@ -202,7 +220,7 @@ def main():
     target_freq = channel_to_freq(channel, band)
     if not target_freq:
         print(f"[!] Warning: Could not map Channel {channel} on {band} to MHz. Scanning all frequencies...")
-    freq_line = f"    freq_list={target_freq}" if target_freq else ""
+    freq_line = f"    scan_freq={target_freq}\n    freq_list={target_freq}" if target_freq else ""
 
     # On 6 GHz, IEEE 802.11ax mandates Hash-to-Element (H2E, sae_pwe=1 or 2).
     # Using sae_pwe=1 for 6GHz and sae_pwe=2 (both H&P and H2E) for 2.4/5GHz ensures compatibility.
@@ -214,6 +232,8 @@ def main():
     print(f"[*] Goal: {pairs_goal} pairs per supported group | JSON Output: {args.json_out}")
 
     initial_dfs_and_6ghz_prep(iface, args.reg)
+    if band == "6GHz" and not check_interface_6ghz_support(iface):
+        sys.exit(f"[!] Interface {iface} does not report 6 GHz support (5955 MHz missing in 'iw phy channels').")
 
     collected = {g: {"scalars": [], "finites": []} for g in SAE_GROUPS}
     conf_path = "/tmp/temp_extract.conf"
@@ -274,8 +294,14 @@ network={{
                         if not line:
                             break
 
-                        if "status_code=" in line and "status_code=0" not in line and not scalar:
-                            print("      [!] AP rejected Auth before commit (Unsupported Group?). Skipping wait.")
+                        if (
+                            "status_code=" in line
+                            and "status_code=0" not in line
+                            and "status_code=126" not in line
+                            and "status_code=76" not in line
+                            and not scalar
+                        ):
+                            print(f"      [!] AP rejected Auth ({line.strip()}). Skipping wait.")
                             break
                         if "SME: Authentication timeout" in line or "CTRL-EVENT-ASSOC-REJECT" in line:
                             print("      [!] AP Auth timeout/reject. Skipping wait.")

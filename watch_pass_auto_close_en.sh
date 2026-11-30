@@ -62,7 +62,7 @@ play_sound() {
 
 # --- Stop function for the Python attack ---
 stop_python_attack() {
-    local pat='wpa3_sae_formal_attacks.*\.py'
+    local pat='wpa3_sae_auto_close.*\.py'
 
     echo "[INFO] Sending SIGTERM to Python attack..."
     pkill -TERM -f "$pat" 2>/dev/null
