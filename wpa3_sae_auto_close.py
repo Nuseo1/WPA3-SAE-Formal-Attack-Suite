@@ -203,7 +203,7 @@ ADAPTER_CONFIGURATION = {
 # ENCYCLOPEDIA TEXT (Printed in Help Menu)
 # ==============================================================================
 ENCYCLOPEDIA_TEXT = """
-====================== ENCYCLOPEDIA OF ATTACKS ======================
+====================== ENCYCLOPEDIA OF VULNERABILITIES ======================
 
 Here you will find a detailed explanation for each available attack type.
 Based on: "What a Mesh: Formal Security Analysis of WPA3 SAE Wireless
