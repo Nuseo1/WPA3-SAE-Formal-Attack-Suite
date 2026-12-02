@@ -161,7 +161,7 @@ python3 wpa3_sae_auto_close.py --help
 
    **How it works:**
    - `watch_pass_auto_close_en.sh` monitors new DHCP clients (`[CLIENT]`), live portal keystrokes (`[INPUT]`), and failed password attempts (`[ATTEMPT]`) with audio alerts.
-   - Once `airgeddon` verifies the password against the captured handshake and writes it to the output file, the monitor displays `[HIT]`, triggers a desktop notification, sends SIGTERM to `wpa3_sae_formal_attacks_auto_close_v2_en.py` for a clean shutdown, and exits automatically.
+   - Once `airgeddon` verifies the password against the captured handshake and writes it to the output file, the monitor displays `[HIT]`, triggers a desktop notification, sends SIGTERM to `wpa3_sae_auto_close.py` for a clean shutdown, and exits automatically.
 
 ## References
 
